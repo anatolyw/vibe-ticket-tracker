@@ -34,7 +34,7 @@ vibe-ticket-tracker to create and manage tickets. Every change must be tracked.
 ## Ticket Workflow
 
 ### 1. Create a Ticket Before Starting Work
-- Use `vibe_tracker_create_ticket` via MCP before any code changes.
+- Use `vibe_tracker_create_ticket` via MCP before any code changes. Fallback 1: try to use REST API if MCP is not available or not responding. Fallback 2: create ticket as markdown file directly inside configured in the `vibe-ticket-tracker.jsonc` file `VIBE_TRACKER_DOC_ROOT` directory.
 - Include a detailed plan in the ticket description.
 - Outline ALL changed files the ticket will touch.
 - Include acceptance criteria.
@@ -57,12 +57,14 @@ that will be created or changed.
 3. Then create the feature branch: `git checkout -b issue-00001-add-login-page`.
 4. The branch name must match the ticket ID and a short description.
 
-**Uncommitted changes guard:** Before creating the ticket branch, run `git status`. If the current branch has uncommitted changes **and** it is NOT the ticket's branch already, STOP and refuse to proceed. Tell the user: "You have uncommitted changes on the current branch. Please commit them before starting work on this ticket." Only proceed after the user has committed or stashed the changes.
+**Uncommitted changes guard:** Before creating the ticket branch, run `git status`. If the current branch has uncommitted changes **and** it is NOT the ticket's branch already, STOP and refuse to proceed. Tell the user: "You have uncommitted changes on the current branch. Please commit them before starting work on this ticket." Only proceed after the user has committed or stashed the changes. **Exception:** a ticket created in `VIBE_TRACKER_DOC_ROOT` directory (configured in the `vibe-ticket-tracker.json` file) can stay uncommitted, as it should go to git together with the planned changes to the issue branch.
 
-### 5. Commit Messages
-- All commits MUST be prefixed with the ticket ID:
+### 5. No Commit Without Explicit Instruction
+- Only propose short (max 80 characters length) and full commit message without commit. 
+- All proposed commit messages MUST be prefixed with the ticket ID:
   `issue-00001 add login component and auth service`
 - Use conventional commit style after the prefix.
+- The user is REQUIRED to perform the commit themselves or provide explicit instructions to perform a commit.
 
 ### 6. One Ticket Per Session
 - Work on exactly one ticket per session.
@@ -72,14 +74,18 @@ that will be created or changed.
 ### 7. No Merging Without Explicit Instruction
 - Never merge your branch to main/trunk.
 - Wait for explicit `merge` or `finish` instruction from the user.
+- Never try to push to origin. The user is REQUIRED to perform the push themselves or provide explicit instructions to perform a push.
 
 ### 8. Update Ticket Status
 - Set ticket to `open` when created.
 - Set ticket to `closed` when all tasks are complete.
-- Include a "Changes" section in the ticket when closing:
+- Before closing, update the ticket's description/body to reflect the complete, final understanding of the work. Reconstruct it from the full session context, including the user's original request and every answer, clarification, constraint, and decision made along the way. Do not rely only on the initial ticket text or the final code diff; preserve relevant intent and scope from the conversation.
+- Keep the original request recognizable, and revise the plan, affected-files list, and acceptance criteria to match the clarified scope and actual outcome. Do not invent requirements or omit a clarification just because it was given after ticket creation.
+- Include a "Changes" section in the updated ticket body with:
   - List of files modified
   - Summary of code changes
   - How acceptance criteria were met
+- Verify the updated ticket body (using `vibe_tracker_get_ticket` or the equivalent) before setting status to `closed`. Close it only after the description and Changes section are complete and consistent with the session and implementation.
 
 ### 9. Read Existing Tickets First
 - Before creating a new ticket, check if a similar one already exists.
@@ -112,7 +118,10 @@ Every ticket must include:
 Before marking a ticket as closed, verify:
 - [ ] All tasks are complete
 - [ ] Code follows project conventions
-- [ ] Changes section is complete with file list and summary
+- [ ] Ticket description/body reflects the original request and all relevant answers, clarifications, constraints, and decisions from the full session
+- [ ] Plan, affected-files list, and acceptance criteria match the final scope and implementation
+- [ ] Changes section is complete with file list, summary, and acceptance-criteria outcomes
+- [ ] Updated ticket body has been verified before changing status
 - [ ] Branch is ready (not merged yet, awaiting user instruction)
 
 ### 11. Duplicate Prevention — List Before Create
@@ -132,6 +141,8 @@ When `vibe_tracker_create_ticket` returns `null` or times out:
 3. If the retry succeeds, you have a ticket ID — proceed.
 4. If the retry returns `null` again, verify by calling `vibe_tracker_list_tickets` and searching for a ticket with the title you just attempted to create.
 5. **Never** create two tickets for the same work item. A ghost ticket (created server-side but not returned to the agent) is harmless as long as it stays open and is cleaned up later.
+6. **Fallback 1**: try to use REST API if MCP is not available or not responding. 
+7. **Fallback 2**: create ticket as markdown file directly inside configured in the `vibe-ticket-tracker.jsonc` file `VIBE_TRACKER_DOC_ROOT` directory.
 
 ### 13. Verify After Create
 
