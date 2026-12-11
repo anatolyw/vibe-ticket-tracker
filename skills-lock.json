@@ -1,23 +1,30 @@
 {
-  "version": 1,
   "skills": {
     "angular-developer": {
-      "source": "angular/angular",
-      "sourceType": "github",
+      "computedHash": "c63f40fdb24ce1696fdf2597bc72e16cd9d3d9f32ada77e9d0bec25c940433fa",
       "skillPath": "skills/dev-skills/angular-developer/SKILL.md",
-      "computedHash": "06f89c855e544fe306e8e08cae83a667e54fbb81509e8a1e631bff308f268cbd"
+      "source": "angular/angular",
+      "sourceType": "github"
     },
     "frontend-design": {
-      "source": "anthropics/skills",
-      "sourceType": "github",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
       "skillPath": "skills/frontend-design/SKILL.md",
-      "computedHash": "89496d5dd00f4810205f351759594fc2742bf8eea85a2f2b2d1de59f4bd91576"
+      "source": "anthropics/skills",
+      "sourceType": "github"
     },
     "nodejs-express-server": {
-      "source": "aj-geddes/useful-ai-prompts",
-      "sourceType": "github",
+      "computedHash": "fe3e3849bfac7f8f67630ba4f38e5dd9ac36faf564e3451be291c02e269ace27",
       "skillPath": "skills/nodejs-express-server/SKILL.md",
-      "computedHash": "94af4eda308df6d27b94cc866de0d3d857755c91da01808d3d8130d91ebaf231"
+      "source": "aj-geddes/useful-ai-prompts",
+      "sourceType": "github"
+    },
+    "typescript-mcp-server-generator": {
+      "commit": "661f6a79af554bc8dde726805b757a35b3a6224a",
+      "computedHash": "ffe05d39808b242988c1912c634bfcfb6762a30233d3445096ce8abbe7cbf758",
+      "skillPath": "skills/typescript-mcp-server-generator/SKILL.md",
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
