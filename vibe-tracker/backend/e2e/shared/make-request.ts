@@ -5,6 +5,16 @@ function getTestPort(): number {
 }
 
 const BASE_URL = `http://localhost:${getTestPort()}`;
+const MCP_HEADERS = {
+  'Content-Type': 'application/json',
+  Accept: 'application/json, text/event-stream',
+};
+
+export async function parseMcpResponse<T = Record<string, unknown>>(response: { text(): Promise<string> }): Promise<T> {
+  const text = await response.text();
+  const data = text.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).filter(Boolean);
+  return JSON.parse(data.at(-1) ?? text) as T;
+}
 
 // ---- REST helpers ----
 
@@ -41,6 +51,7 @@ export async function restRequest(
 export async function mcpInitialize(request: APIRequestContext): Promise<string> {
   const reqId = 'init-' + Date.now();
   const res = await request.post(`${BASE_URL}/mcp`, {
+    headers: MCP_HEADERS,
     data: {
       jsonrpc: '2.0',
       id: reqId,
@@ -58,7 +69,7 @@ export async function mcpInitialize(request: APIRequestContext): Promise<string>
   if (!res.ok()) {
     throw new Error(`MCP initialize failed: ${res.status()}`);
   }
-  const body = (await res.json()) as { result?: Record<string, unknown> };
+  const body = await parseMcpResponse<{ result?: Record<string, unknown>; error?: { message: string } }>(res);
   if (body.error) {
     throw new Error(`MCP initialize error: ${body.error.message}`);
   }
@@ -70,6 +81,7 @@ export async function mcpInitialize(request: APIRequestContext): Promise<string>
  */
 export async function mcpListTools(request: APIRequestContext): Promise<unknown> {
   const res = await request.post(`${BASE_URL}/mcp`, {
+    headers: MCP_HEADERS,
     data: {
       jsonrpc: '2.0',
       id: 'list-tools-' + Date.now(),
@@ -79,7 +91,7 @@ export async function mcpListTools(request: APIRequestContext): Promise<unknown>
   if (!res.ok()) {
     throw new Error(`MCP tools/list failed: ${res.status()}`);
   }
-  const body = (await res.json()) as { result?: unknown; error?: { code: number; message: string } };
+  const body = await parseMcpResponse<{ result?: unknown; error?: { code: number; message: string } }>(res);
   if (body.error) throw new Error(`MCP tools/list error: ${body.error.message}`);
   return body.result;
 }
@@ -94,6 +106,7 @@ export async function mcpCallTool(
 ): Promise<{ result: unknown; error?: { code: number; message: string } }> {
   const reqId = 'call-' + Date.now();
   const res = await request.post(`${BASE_URL}/mcp`, {
+    headers: MCP_HEADERS,
     data: {
       jsonrpc: '2.0',
       id: reqId,
@@ -104,8 +117,15 @@ export async function mcpCallTool(
       },
     },
   });
-  const body = (await res.json()) as { result?: unknown; error?: { code: number; message: string } };
-  return body;
+  const body = await parseMcpResponse<{ result?: unknown; error?: { code: number; message: string } }>(res);
+  const result = body.result as { content?: Array<{ type: string; text?: string }>; isError?: boolean; structuredContent?: unknown } | undefined;
+  if (result?.structuredContent !== undefined) return { result: result.structuredContent };
+  const text = result?.content?.find(item => item.type === 'text')?.text;
+  if (result?.isError) return { result: undefined, error: { code: -32000, message: text ?? 'Tool call failed' } };
+  if (text) {
+    try { return { result: JSON.parse(text) }; } catch { /* preserve non-JSON text below */ }
+  }
+  return body as { result: unknown; error?: { code: number; message: string } };
 }
 
 /**
@@ -117,6 +137,7 @@ export async function mcpReadResource(
 ): Promise<{ result: unknown; error?: { code: number; message: string } }> {
   const reqId = 'read-' + Date.now();
   const res = await request.post(`${BASE_URL}/mcp`, {
+    headers: MCP_HEADERS,
     data: {
       jsonrpc: '2.0',
       id: reqId,
@@ -126,7 +147,7 @@ export async function mcpReadResource(
       },
     },
   });
-  const body = (await res.json()) as { result?: unknown; error?: { code: number; message: string } };
+  const body = await parseMcpResponse<{ result?: unknown; error?: { code: number; message: string } }>(res);
   return body;
 }
 
@@ -135,6 +156,7 @@ export async function mcpReadResource(
  */
 export async function mcpListResourceTemplates(request: APIRequestContext): Promise<unknown> {
   const res = await request.post(`${BASE_URL}/mcp`, {
+    headers: MCP_HEADERS,
     data: {
       jsonrpc: '2.0',
       id: 'list-res-tpl-' + Date.now(),
@@ -144,7 +166,7 @@ export async function mcpListResourceTemplates(request: APIRequestContext): Prom
   if (!res.ok()) {
     throw new Error(`MCP resources/templates/list failed: ${res.status()}`);
   }
-  const body = (await res.json()) as { result?: unknown; error?: { code: number; message: string } };
+  const body = await parseMcpResponse<{ result?: unknown; error?: { code: number; message: string } }>(res);
   if (body.error) throw new Error(`MCP resources/templates/list error: ${body.error.message}`);
   return body.result;
 }

@@ -1,25 +1,24 @@
-const { rmSync } = require('fs');
+const { existsSync, readFileSync, rmSync } = require('fs');
+const { resolve } = require('path');
 
 async function teardown() {
-  // Kill server process
+  const projectRoot = resolve(__dirname, '../../..');
+  const serverInfoPath = resolve(projectRoot, 'tmp/.vibe-tracker-e2e-server.json');
   try {
-    const { spawn } = require('child_process');
-    // Try to find and kill the server by port
-    const { execSync } = require('child_process');
-    try {
-      execSync(`lsof -ti:61001 | xargs kill -9 2>/dev/null || true`, { stdio: 'ignore' });
-    } catch { /* ignore */ }
+    if (existsSync(serverInfoPath)) {
+      const { pid, baseDir, docRoot } = JSON.parse(readFileSync(serverInfoPath, 'utf-8'));
+      if (pid) {
+        try { process.kill(pid, 'SIGTERM'); } catch { /* already stopped */ }
+      }
+      if (docRoot) {
+        try { rmSync(docRoot, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
+      if (baseDir) {
+        try { rmSync(baseDir, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
+      rmSync(serverInfoPath, { force: true });
+    }
   } catch { /* ignore */ }
-
-  // Clean up temp directories
-  const docRoot = global.__E2E_DOC_ROOT;
-  if (docRoot) {
-    try { rmSync(docRoot, { recursive: true, force: true }); } catch { /* ignore */ }
-  }
-  const baseDir = global.__E2E_BASE_DIR;
-  if (baseDir) {
-    try { rmSync(baseDir, { recursive: true, force: true }); } catch { /* ignore */ }
-  }
 }
 
 module.exports = teardown;

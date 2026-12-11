@@ -1,6 +1,6 @@
 {
   "name": "vibe-ticket-tracker",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Local ticket tracking system for vibe coding — CLI + Express API with MCP support",
   "type": "module",
   "main": "./dist-server/index.js",
@@ -47,14 +47,19 @@
   },
   "license": "MIT",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.0.0"
   },
   "dependencies": {
+    "@modelcontextprotocol/express": "^2.0.2",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "commander": "^12.1.0",
     "cors": "^2.8.5",
     "express": "^4.21.0",
     "js-yaml": "^4.1.0",
     "jsonschema": "^1.4.1",
     "marked": "^14.1.0",
-    "yaml": "^2.5.0"
+    "yaml": "^2.5.0",
+    "zod": "^4.6.7"
   }
 }

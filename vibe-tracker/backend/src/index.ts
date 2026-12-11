@@ -1,5 +1,6 @@
 import express, { Request, Response } from 'express';
 import cors from 'cors';
+import { createMcpExpressApp } from '@modelcontextprotocol/express';
 import { resolve, join } from 'node:path';
 import { loadConfig } from './storage/config.js';
 import type { VibeTrackerConfig } from './storage/ticket.js';
@@ -7,12 +8,11 @@ import { createTicketRouter } from './api/tickets.js';
 import { createMCPEndpoint } from './mcp/index.js';
 
 export function createApp(config: VibeTrackerConfig, baseDir: string, distDir: string): express.Application {
-  const app = express();
+  const app = createMcpExpressApp({ host: '127.0.0.1' });
   const docRoot = join(baseDir, config.VIBE_TRACKER_DOC_ROOT);
 
   // Middleware
-  app.use(cors());
-  app.use(express.json({ limit: '1mb' }));
+  app.use(cors({ origin: [/^http:\/\/localhost(?::\d+)?$/, /^http:\/\/127\.0\.0\.1(?::\d+)?$/] }));
 
   // API routes
   app.use('/api/tickets', createTicketRouter(config, baseDir));
@@ -33,8 +33,12 @@ export function createApp(config: VibeTrackerConfig, baseDir: string, distDir: s
 }
 
 export function startServer(app: express.Application, port: number): void {
-  app.listen(port, () => {
+  const server = app.listen(port, '127.0.0.1', () => {
     console.log(`Vibe Ticket Tracker running at http://localhost:${port}`);
+  });
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    console.error(`Failed to start Vibe Ticket Tracker on 127.0.0.1:${port}: ${error.message}`);
+    process.exitCode = 1;
   });
 }
 

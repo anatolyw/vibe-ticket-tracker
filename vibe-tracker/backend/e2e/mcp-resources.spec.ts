@@ -2,12 +2,14 @@ import { test, expect } from 'playwright/test';
 
 import { createAndCleanup } from './shared/test-helpers.js';
 import { mcpInitialize, mcpListResourceTemplates, mcpReadResource } from './shared/make-request.js';
+import { parseMcpResponse } from './shared/make-request.js';
 
 test.describe('Backend E2E — MCP: Resource Templates List', () => {
 
-  test('resources/templates/list returns 5 templates', async ({ request }) => {
+  test('resources/templates/list returns the three ticket variants', async ({ request }) => {
     await mcpInitialize(request);
     const res = await request.post('http://localhost:61001/mcp', {
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       data: {
         jsonrpc: '2.0',
         id: 'list-tpl-test',
@@ -15,16 +17,16 @@ test.describe('Backend E2E — MCP: Resource Templates List', () => {
       },
     });
     expect(res.status()).toBe(200);
-    const body = await res.json() as Record<string, unknown>;
-    const templates = (body.result as { templates: unknown[] })?.templates;
+    const body = await parseMcpResponse<Record<string, any>>(res);
+    const templates = (body.result as { resourceTemplates: unknown[] })?.resourceTemplates;
     expect(Array.isArray(templates)).toBeTruthy();
-    expect(templates!.length).toBe(5);
+    expect(templates!.length).toBe(3);
   });
 
   test('templates include vibe://tickets/{id}', async ({ request }) => {
     await mcpInitialize(request);
     const result = await mcpListResourceTemplates(request);
-    const templates = (result as { templates: Array<{ uriTemplate: string }> }).templates;
+    const templates = (result as { resourceTemplates: Array<{ uriTemplate: string }> }).resourceTemplates;
     const ticketTemplate = templates.find((t: { uriTemplate: string }) => t.uriTemplate === 'vibe://tickets/{id}');
     expect(ticketTemplate).toBeDefined();
   });
@@ -32,7 +34,7 @@ test.describe('Backend E2E — MCP: Resource Templates List', () => {
   test('vibe://tickets/{id} template has correct mime type', async ({ request }) => {
     await mcpInitialize(request);
     const result = await mcpListResourceTemplates(request);
-    const templates = (result as { templates: Array<{ uriTemplate: string; mimeType?: string }> }).templates;
+    const templates = (result as { resourceTemplates: Array<{ uriTemplate: string; mimeType?: string }> }).resourceTemplates;
     const template = templates.find((t: { uriTemplate: string }) => t.uriTemplate === 'vibe://tickets/{id}');
     expect(template?.mimeType).toBe('text/markdown');
   });
@@ -40,7 +42,7 @@ test.describe('Backend E2E — MCP: Resource Templates List', () => {
   test('vibe://tickets/{id}/raw template has correct mime type', async ({ request }) => {
     await mcpInitialize(request);
     const result = await mcpListResourceTemplates(request);
-    const templates = (result as { templates: Array<{ uriTemplate: string; mimeType?: string }> }).templates;
+    const templates = (result as { resourceTemplates: Array<{ uriTemplate: string; mimeType?: string }> }).resourceTemplates;
     const template = templates.find((t: { uriTemplate: string }) => t.uriTemplate === 'vibe://tickets/{id}/raw');
     expect(template?.mimeType).toBe('text/markdown');
   });
@@ -48,36 +50,21 @@ test.describe('Backend E2E — MCP: Resource Templates List', () => {
   test('vibe://tickets/{id}/metadata template has correct mime type', async ({ request }) => {
     await mcpInitialize(request);
     const result = await mcpListResourceTemplates(request);
-    const templates = (result as { templates: Array<{ uriTemplate: string; mimeType?: string }> }).templates;
+    const templates = (result as { resourceTemplates: Array<{ uriTemplate: string; mimeType?: string }> }).resourceTemplates;
     const template = templates.find((t: { uriTemplate: string }) => t.uriTemplate === 'vibe://tickets/{id}/metadata');
-    expect(template?.mimeType).toBe('application/json');
-  });
-
-  test('vibe://tickets/ template has correct mime type', async ({ request }) => {
-    await mcpInitialize(request);
-    const result = await mcpListResourceTemplates(request);
-    const templates = (result as { templates: Array<{ uriTemplate: string; mimeType?: string }> }).templates;
-    const template = templates.find((t: { uriTemplate: string }) => t.uriTemplate === 'vibe://tickets/');
-    expect(template?.mimeType).toBe('application/json');
-  });
-
-  test('vibe://config template has correct mime type', async ({ request }) => {
-    await mcpInitialize(request);
-    const result = await mcpListResourceTemplates(request);
-    const templates = (result as { templates: Array<{ uriTemplate: string; mimeType?: string }> }).templates;
-    const template = templates.find((t: { uriTemplate: string }) => t.uriTemplate === 'vibe://config');
     expect(template?.mimeType).toBe('application/json');
   });
 
   test('resources/templates/list on invalid request returns error', async ({ request }) => {
     const res = await request.post('http://localhost:61001/mcp', {
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       data: {
         method: 'resources/templates/list', // missing jsonrpc
       },
     });
     // MCP handler returns HTTP 400 for invalid requests
     expect(res.status()).toBe(400);
-    const body = await res.json() as Record<string, unknown>;
+    const body = await parseMcpResponse<Record<string, any>>(res);
     expect(body.error).toBeDefined();
     expect(body.error?.code).toBe(-32600);
   });
@@ -166,21 +153,22 @@ test.describe('Backend E2E — MCP: Resource Read', () => {test('resources/read 
     await mcpInitialize(request);
     const res = await mcpReadResource(request, 'vibe://unknown');
     expect(res.error).toBeDefined();
-    expect(res.error?.message).toContain('Unknown resource');
+    expect(res.error?.message).toContain('Resource not found');
   });
 
   test('resources/read without uri returns error', async ({ request }) => {
     await mcpInitialize(request);
     const res = await request.post('http://localhost:61001/mcp', {
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       data: {
         jsonrpc: '2.0',
         id: 'read-no-uri',
         method: 'resources/read',
       },
     });
-    const body = await res.json() as Record<string, unknown>;
+    const body = await parseMcpResponse<Record<string, any>>(res);
     expect(body.error).toBeDefined();
-    expect(body.error?.code).toBe(-32602);
-    expect(body.error?.message).toContain('uri is required');
+    expect(body.error?.code).toBe(-32603);
+    expect(body.error?.message).toContain('Invalid input');
   });
 });

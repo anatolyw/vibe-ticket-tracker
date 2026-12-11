@@ -1,4 +1,5 @@
 import { test, expect } from 'playwright/test';
+import { parseMcpResponse } from './shared/make-request.js';
 import { execSync } from 'child_process';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +39,7 @@ test.describe('Version constant — backend & frontend', () => {
 
   test('MCP initialize returns the version from the server process', async ({ request }) => {
     const res = await request.post('http://localhost:61001/mcp', {
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       data: {
         jsonrpc: '2.0',
         id: 'version-test',
@@ -50,8 +52,8 @@ test.describe('Version constant — backend & frontend', () => {
       },
     });
     expect(res.status()).toBe(200);
-    const body = await res.json() as Array<Record<string, unknown>>;
-    const serverInfo = body[0]?.result?.serverInfo as Record<string, string> | undefined;
+    const body = await parseMcpResponse<{ result?: { serverInfo?: Record<string, string> } }>(res);
+    const serverInfo = body.result?.serverInfo;
     expect(serverInfo?.version).toBe(E2E_VERSION);
   });
 

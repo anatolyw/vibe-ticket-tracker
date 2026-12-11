@@ -4,7 +4,7 @@ description: Defines the core principles of "vibe coding" when using a vibe-tick
 license: MIT
 metadata:
   author: Copyright Anatoly Weinstein
-  version: '1.0.0'
+  version: '1.0.3'
 ---
 
 # Vibe Ticket Tracker Skill — Agent Rules
@@ -132,24 +132,22 @@ Before marking a ticket as closed, verify:
 2. If you find a close match, **reuse that existing ticket** instead of creating a duplicate.
 3. If no similar ticket exists, create a new one with the planned title.
 
-### 12. MCP Reliability — Retry on Failure
+### 12. MCP Reliability — Uncertain Create Outcomes
 
-When `vibe_tracker_create_ticket` returns `null` or times out:
+When a ticket-create call times out, returns no usable result, or the MCP connection becomes unavailable:
 
-1. **Do not** immediately call `vibe_tracker_create_ticket` again — a silent failure may have already created the ticket on the server side.
-2. Wait 1–2 seconds, then retry the **same** call.
-3. If the retry succeeds, you have a ticket ID — proceed.
-4. If the retry returns `null` again, verify by calling `vibe_tracker_list_tickets` and searching for a ticket with the title you just attempted to create.
-5. **Never** create two tickets for the same work item. A ghost ticket (created server-side but not returned to the agent) is harmless as long as it stays open and is cleaned up later.
-6. **Fallback 1**: try to use REST API if MCP is not available or not responding. 
-7. **Fallback 2**: create ticket as markdown file directly inside configured in the `vibe-ticket-tracker.jsonc` file `VIBE_TRACKER_DOC_ROOT` directory.
+1. Do not issue a new create through MCP, REST, or direct file writing while the outcome is uncertain.
+2. Reconnect and list/search tickets to identify whether the ticket was created. A title match is a recovery aid, not a concurrency guarantee.
+3. If absence is established, retry the same logical create using the **same stable `idempotency_key`**. Do not switch creation routes.
+4. If MCP remains unavailable, report the blocker and ask before creating through another route. Any approved REST retry must use the same key via the `Idempotency-Key` header (or `idempotency_key` body field).
+5. A new key means a new intentional create; never mint a new key merely to retry.
 
 ### 13. Verify After Create
 
-After receiving a ticket ID from `vibe_tracker_create_ticket`:
+After receiving a ticket ID from a create call:
 
-1. Do a quick `vibe_tracker_list_tickets` (or `vibe_tracker_get_ticket`) to confirm the ticket exists and has the correct title.
-2. This catches silent failures where the tool appeared to work but did not persist.
+1. Do a quick `vibe_tracker_get_ticket` (or list) to confirm the ticket exists and has the correct title.
+2. Keep the idempotency key available until the create outcome is confirmed.
 
 ## Vibe Ticket Tracker UI Best Practices
 

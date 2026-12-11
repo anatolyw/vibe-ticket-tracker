@@ -106,13 +106,18 @@ export function createTicketRouter(config: VibeTrackerConfig, baseDir: string): 
       return;
     }
     const resolvedType = type ? normalizeTicketType(type as string) : normalizeTicketType(config.VIBE_TRACKER_TICKET_TYPE_OPTIONS[0]);
-    const result = createTicket(config, docRoot, title, resolvedType, description || '');
+    const idempotencyKey = req.get('Idempotency-Key') ?? req.body.idempotency_key;
+    if (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || !idempotencyKey.trim() || idempotencyKey.length > 200)) {
+      res.status(400).json({ error: 'Idempotency-Key must be a string no longer than 200 characters' });
+      return;
+    }
+    const result = createTicket(config, docRoot, title.trim(), resolvedType, description || '', idempotencyKey);
     if (result === null) {
       res.status(500).json({ error: 'Failed to create ticket' });
       return;
     }
     if ('error' in result) {
-      res.status(400).json({ error: result.error });
+      res.status(result.error.includes('already in progress') ? 409 : 400).json({ error: result.error });
       return;
     }
     res.status(201).json(result);

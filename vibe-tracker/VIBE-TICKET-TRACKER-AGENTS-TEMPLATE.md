@@ -205,14 +205,14 @@ These rules exist to prevent ghost tickets (server-created but agent-unaware) an
 2. Scan the results for a ticket with a matching or very similar title.
 3. If a close match exists, **reuse that ticket** instead of creating a new one.
 
-### Retry on Failure (MUST)
-When `vibe_tracker_create_ticket` returns `null` or times out:
+### Uncertain Create Outcome (MUST)
+If a create call times out, returns no usable result, or MCP becomes unavailable:
 
-1. **Do NOT** immediately retry — a silent failure may have already created the ticket on the server.
-2. Wait 1–2 seconds, then retry the **same** call.
-3. If the retry succeeds, you have a ticket ID — proceed.
-4. If the retry returns `null` again, call `vibe_tracker_list_tickets` and search for a ticket with the title you just attempted to create.
-5. **Never** create two tickets for the same work item. A ghost ticket left open is harmless and can be cleaned up later.
+1. Do not create again through MCP, REST, or direct file writing while the result is uncertain.
+2. Reconnect and list/search tickets to check whether it succeeded. Similar titles help recovery but are not a correctness guarantee.
+3. If absence is established, retry the same logical operation with the **same stable `idempotency_key`**.
+4. Do not switch creation routes or invent a new key to retry. An approved REST retry must send the same key in `Idempotency-Key` (or `idempotency_key`).
+5. If the server remains unavailable, report the blocker and ask before using another route.
 
 ### Verify After Create (MUST)
 After receiving a ticket ID from `vibe_tracker_create_ticket`:

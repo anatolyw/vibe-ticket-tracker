@@ -15,6 +15,8 @@ Vibe Ticket Tracker is a lightweight, file-based ticket management system design
 
 ## Installation
 
+Requires Node.js 20 or newer.
+
 ```bash
 npm install -g vibe-ticket-tracker
 # or
@@ -124,11 +126,21 @@ Customize in `vibe-ticket-tracker.jsonc` under `VIBE_TRACKER_TICKET_TYPE_OPTIONS
 
 ## MCP Endpoints
 
-Access AI tools at `http://localhost:61000/mcp`:
+The server exposes MCP over Streamable HTTP at `http://127.0.0.1:61000/mcp` (also reachable as `http://localhost:61000/mcp`). OpenCode's current remote configuration supports this transport. From the project directory, run `opencode mcp add vibe-ticket-tracker --url http://localhost:61000/mcp`, then verify with `opencode mcp list` or `/mcps` in the UI and list the server's tools. See the [OpenCode MCP server documentation](https://opencode.ai/docs/mcp-servers/) for configuration and protocol details. The server supports protocol negotiation and exposes:
 
 **Tools:** `vibe_tracker_create_ticket`, `vibe_tracker_update_ticket`, `vibe_tracker_delete_ticket`, `vibe_tracker_list_tickets`, `vibe_tracker_get_ticket`
 
 **Resources:** `vibe://tickets/{id}`, `vibe://tickets/{id}/raw`, `vibe://tickets/{id}/metadata`, `vibe://tickets/`, `vibe://config`
+
+### Reliable ticket creation
+
+For any create that may be retried, supply a stable idempotency key. MCP uses `idempotency_key`; REST accepts the `Idempotency-Key` header or `idempotency_key` JSON field. Repeating the same payload and key returns the original ticket; reusing a key with a different payload is rejected. A different key deliberately creates a separate ticket.
+
+If a create times out or MCP becomes unavailable, reconnect and inspect tickets before proceeding. Never fall back to another create route while the result is uncertain. If absence is established, retry only with the original idempotency key.
+
+### Local server security and diagnostics
+
+The server binds to loopback (`127.0.0.1`) by default and allows browser CORS only from localhost/loopback origins. REST and MCP do not provide authentication; do not expose the port to an untrusted network or use a reverse proxy without adding authentication and access controls. Startup/bind errors are written to stderr. Check `http://localhost:61000/api/tickets` for server health and the OpenCode MCP status/tool list for connectivity. Restart the server if the MCP endpoint is unavailable; do not work around an uncertain create by issuing a second create.
 
 # Example project
 

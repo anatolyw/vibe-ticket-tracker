@@ -1,5 +1,6 @@
-import { readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, mkdirSync, openSync, closeSync } from 'node:fs';
 import { resolve, basename } from 'node:path';
+import { createHash } from 'node:crypto';
 import { parse, stringify } from 'yaml';
 import { marked } from 'marked';
 import { VibeTrackerConfig, normalizeTicketType } from './config.js';
@@ -14,6 +15,8 @@ export interface TicketFrontmatter {
   status: 'open' | 'closed';
   created: string;
   updated: string;
+  idempotency_hash?: string;
+  request_hash?: string;
 }
 
 export interface TicketBody {
@@ -112,6 +115,8 @@ function parseTicketFile(filePath: string, config: VibeTrackerConfig): [Ticket, 
         status: frontmatter.status || 'open',
         created: frontmatter.created || new Date().toISOString(),
         updated: frontmatter.updated || new Date().toISOString(),
+        ...(typeof frontmatter.idempotency_hash === 'string' ? { idempotency_hash: frontmatter.idempotency_hash } : {}),
+        ...(typeof frontmatter.request_hash === 'string' ? { request_hash: frontmatter.request_hash } : {}),
         body: { raw: bodyRaw, html },
       },
       filePath,
@@ -129,6 +134,8 @@ function buildContent(frontmatter: Partial<TicketFrontmatter>, body: string, con
     status: frontmatter.status || 'open',
     created: frontmatter.created || new Date().toISOString(),
     updated: frontmatter.updated || new Date().toISOString(),
+    ...(frontmatter.idempotency_hash ? { idempotency_hash: frontmatter.idempotency_hash } : {}),
+    ...(frontmatter.request_hash ? { request_hash: frontmatter.request_hash } : {}),
   };
   return `---\n${stringify(fm)}---\n${body}`;
 }
@@ -153,6 +160,11 @@ export function getNextNumber(docRoot: string, config: VibeTrackerConfig): numbe
         if (num > maxNum) maxNum = num;
       }
     }
+  }
+  const sequencePath = resolve(docRoot, '.ticket-sequence');
+  if (existsSync(sequencePath)) {
+    const savedNumber = Number(readFileSync(sequencePath, 'utf-8').trim());
+    if (Number.isSafeInteger(savedNumber) && savedNumber > maxNum) maxNum = savedNumber;
   }
   return maxNum + 1;
 }
@@ -193,45 +205,91 @@ export function getTicketSummaries(config: VibeTrackerConfig, docRoot: string): 
   }));
 }
 
-export function createTicket(config: VibeTrackerConfig, docRoot: string, title: string, type: string, description: string): Ticket | null | { error: string } {
+export function createTicket(config: VibeTrackerConfig, docRoot: string, title: string, type: string, description: string, idempotencyKey?: string): Ticket | null | { error: string } {
   const normalizedType = normalizeTicketType(type);
   if (!config.VIBE_TRACKER_TICKET_TYPE_OPTIONS.includes(normalizedType)) {
     return { error: `Invalid type "${type}". Allowed: ${config.VIBE_TRACKER_TICKET_TYPE_OPTIONS.join(', ')}` };
   }
 
-  const num = getNextNumber(docRoot, config);
-  const id = generateTicketId(config.VIBE_TRACKER_TICKET_PREFIX, num);
-  const filename = generateFilename(config.VIBE_TRACKER_TICKET_PREFIX, num, title, config.VIBE_TRACKER_TICKET_SUFFIX_LENGTH);
-
-  // Handle name collision
-  let finalFilename = filename;
-  let counter = 1;
-  const baseFilename = `${config.VIBE_TRACKER_TICKET_PREFIX}-${String(num).padStart(5, '0')}-`;
-  while (existsSync(resolve(docRoot, finalFilename))) {
-    finalFilename = `${config.VIBE_TRACKER_TICKET_PREFIX}-${String(num).padStart(5, '0')}-${sanitizeTitleForFilename(title, config.VIBE_TRACKER_TICKET_SUFFIX_LENGTH).slice(0, config.VIBE_TRACKER_TICKET_SUFFIX_LENGTH - String(counter).length)}-${counter}.md`;
-    counter++;
-  }
-
-  const now = new Date().toISOString();
-  const frontmatter: Partial<TicketFrontmatter> = {
-    id,
-    title,
-    type: normalizedType,
-    status: 'open',
-    created: now,
-    updated: now,
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  const idempotencyHash = idempotencyKey?.trim() ? hash(idempotencyKey.trim()) : undefined;
+  const requestHash = hash(JSON.stringify({ title: title.trim(), type: normalizedType, description }));
+  const findPrior = () => idempotencyHash
+    ? getAllTickets(config, docRoot).find(ticket => ticket.idempotency_hash === idempotencyHash)
+    : undefined;
+  const checkPrior = (): Ticket | undefined | { error: string } => {
+    const prior = findPrior();
+    if (!prior) return undefined;
+    if (prior.request_hash !== requestHash) return { error: 'Idempotency key was already used with a different ticket payload' };
+    return prior;
   };
+  const prior = checkPrior();
+  if (prior) return prior;
 
-  const body = description
-    ? `## Description\n${description}\n\n## Tasks\n- [ ] Plan implementation\n\n## Notes\n- None yet.\n\n## Changes\n### Files modified\n- (pending)\n\n### Code changes summary\n- (pending)\n\n<!-- Generated with vibe-ticket-tracker · https://github.com/anatolyw/vibe-ticket-tracker -->\n`
-    : `## Description\n\n## Tasks\n- [ ] Plan implementation\n\n## Notes\n- None yet.\n\n## Changes\n### Files modified\n- (pending)\n\n### Code changes summary\n- (pending)\n\n<!-- Generated with vibe-ticket-tracker · https://github.com/anatolyw/vibe-ticket-tracker -->\n`;
+  // Protect numbering and idempotency when multiple server processes share docRoot.
+  const lockPath = resolve(docRoot, '.ticket-create.lock');
+  let lockFd: number;
+  const lockDeadline = Date.now() + 5_000;
+  for (;;) {
+    try {
+      lockFd = openSync(lockPath, 'wx');
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        return { error: 'Unable to acquire the ticket creation lock' };
+      }
+      const priorWhileWaiting = checkPrior();
+      if (priorWhileWaiting) return priorWhileWaiting;
+      if (Date.now() >= lockDeadline) {
+        return { error: 'Ticket creation is already in progress; retry with the same idempotency key' };
+      }
+      // The operation is synchronous and short; yield briefly so a different
+      // server process holding the filesystem lock can finish.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  try {
+    const lockedPrior = checkPrior();
+    if (lockedPrior) return lockedPrior;
+    const num = getNextNumber(docRoot, config);
+    // Keep numbering monotonic even if the latest ticket is later deleted.
+    writeFileSync(resolve(docRoot, '.ticket-sequence'), String(num), { encoding: 'utf-8' });
+    const id = generateTicketId(config.VIBE_TRACKER_TICKET_PREFIX, num);
+    const filename = generateFilename(config.VIBE_TRACKER_TICKET_PREFIX, num, title, config.VIBE_TRACKER_TICKET_SUFFIX_LENGTH);
 
-  const content = buildContent(frontmatter, body, config);
-  const filePath = resolve(docRoot, finalFilename);
-  writeFileSync(filePath, content, 'utf-8');
+    // Handle name collision
+    let finalFilename = filename;
+    let counter = 1;
+    while (existsSync(resolve(docRoot, finalFilename))) {
+      finalFilename = `${config.VIBE_TRACKER_TICKET_PREFIX}-${String(num).padStart(5, '0')}-${sanitizeTitleForFilename(title, config.VIBE_TRACKER_TICKET_SUFFIX_LENGTH).slice(0, config.VIBE_TRACKER_TICKET_SUFFIX_LENGTH - String(counter).length)}-${counter}.md`;
+      counter++;
+    }
 
-  const result = parseTicketFile(filePath, config);
-  return result ? result[0] : null;
+    const now = new Date().toISOString();
+    const frontmatter: Partial<TicketFrontmatter> = {
+      id,
+      title,
+      type: normalizedType,
+      status: 'open',
+      created: now,
+      updated: now,
+      ...(idempotencyHash ? { idempotency_hash: idempotencyHash, request_hash: requestHash } : {}),
+    };
+
+    const body = description
+      ? `## Description\n${description}\n\n## Tasks\n- [ ] Plan implementation\n\n## Notes\n- None yet.\n\n## Changes\n### Files modified\n- (pending)\n\n### Code changes summary\n- (pending)\n\n<!-- Generated with vibe-ticket-tracker · https://github.com/anatolyw/vibe-ticket-tracker -->\n`
+      : `## Description\n\n## Tasks\n- [ ] Plan implementation\n\n## Notes\n- None yet.\n\n## Changes\n### Files modified\n- (pending)\n\n### Code changes summary\n- (pending)\n\n<!-- Generated with vibe-ticket-tracker · https://github.com/anatolyw/vibe-ticket-tracker -->\n`;
+
+    const content = buildContent(frontmatter, body, config);
+    const filePath = resolve(docRoot, finalFilename);
+    writeFileSync(filePath, content, { encoding: 'utf-8', flag: 'wx' });
+
+    const result = parseTicketFile(filePath, config);
+    return result ? result[0] : null;
+  } finally {
+    closeSync(lockFd);
+    try { unlinkSync(lockPath); } catch { /* lock was already removed */ }
+  }
 }
 
 export function updateTicket(config: VibeTrackerConfig, docRoot: string, ticketId: string, updates: Partial<TicketFrontmatter & { body?: string }>): Ticket | null | { error: string } {
@@ -260,6 +318,8 @@ export function updateTicket(config: VibeTrackerConfig, docRoot: string, ticketI
     status: updates.status ?? existing.status,
     created: existing.created,
     updated: updates.updated ?? new Date().toISOString(),
+    ...(existing.idempotency_hash ? { idempotency_hash: existing.idempotency_hash } : {}),
+    ...(existing.request_hash ? { request_hash: existing.request_hash } : {}),
   };
 
   // Validate against schema (dynamic type enum)

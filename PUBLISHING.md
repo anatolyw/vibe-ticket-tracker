@@ -3,7 +3,7 @@
 ## Prerequisites
 
 ```bash
-# Ensure Node.js 18+ is installed
+# Ensure Node.js 20+ is installed
 node --version
 
 # Ensure npm is installed
@@ -119,17 +119,19 @@ npm publish
 
 ## Important Notes
 
-1. **Version constraints**: The package requires `node >= 18.0.0` (specified in `engines`).
+1. **Version constraints**: The package requires `node >= 20.0.0` (specified in `engines`).
 
-2. **What users install**: When users run `npm install vibe-ticket-tracker`, they get:
+2. **Runtime dependencies**: Keep runtime dependencies in the root `package.json`. The published tarball excludes `backend/` (except the CLI launcher), so dependencies declared only in `backend/package.json` will not be installed for consumers.
+
+3. **What users install**: When users run `npm install vibe-ticket-tracker`, they get:
    - A `vibe-ticket-tracker` CLI command (via `bin`)
    - The compiled Express server
    - The built Angular UI
    - No source code, no `node_modules`, no build tools
 
-3. **Build at publish time**: The `prepublishOnly` script checks if `backend/dist` and `frontend/dist/ui/browser` exist. If they are missing, it runs `npm run build` first, then copies output to `dist-server/` and `dist-ui/`, and injects version. You still need to run `npm install` (root + backend + frontend) beforehand so the build tools are available.
+4. **Build at publish time**: The `prepublishOnly` script checks if `backend/dist` and `frontend/dist/ui/browser` exist. If they are missing, it runs `npm run build` first, then copies output to `dist-server/` and `dist-ui/`, and injects version. You still need to run `npm install` (root + backend + frontend) beforehand so the build tools are available.
 
-4. **Local testing**: To test the package locally without publishing, you can install from the local directory:
+5. **Local testing**: To test the package locally without publishing, you can install from the local directory:
    ```bash
    # Adjust to proper version
    npm install $PROJECT_ROOT/vibe-tracker/vibe-ticket-tracker-1.0.0.tgz 
@@ -140,9 +142,13 @@ npm publish
 Use these commands to verify the package before publishing:
 
 ```bash
+# First set project root
+# export PROJECT_ROOT=...
+
 cd $PROJECT_ROOT/vibe-tracker
 
 # Clean previous build results
+rm vibe-ticket-tracker-*.tgz
 npm run clean
 
 # Install dependencies
@@ -153,10 +159,10 @@ npm pack
 # → Produces vibe-ticket-tracker-1.0.0.tgz
 
 # Install from the tarball into a test directory
-mkdir /tmp/vibe-tracker-example-project && cd /tmp/vibe-tracker-example-project
+mkdir -p /tmp/vibe-tracker-example-project && cd /tmp/vibe-tracker-example-project && rm -rf *
 npm init -y
 npm uninstall vibe-ticket-tracker 2>/dev/null # clear cache
-npm install $PROJECT_ROOT/vibe-tracker/vibe-ticket-tracker-1.0.0.tgz 
+npm install $PROJECT_ROOT/vibe-tracker/vibe-ticket-tracker-1.0.0.tgz # Use proper version
 
 # Verify the CLI works
 npx vibe-ticket-tracker --help

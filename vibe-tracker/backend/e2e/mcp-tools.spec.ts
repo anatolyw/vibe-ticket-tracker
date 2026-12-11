@@ -2,11 +2,13 @@ import { test, expect } from 'playwright/test';
 
 import { createAndCleanup } from './shared/test-helpers.js';
 import { mcpListTools, mcpCallTool, mcpInitialize } from './shared/make-request.js';
+import { parseMcpResponse } from './shared/make-request.js';
 
 test.describe('Backend E2E — MCP: Tools List & Initialize', () => {
 
   test('MCP initialize returns valid response', async ({ request }) => {
     const res = await request.post('http://localhost:61001/mcp', {
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       data: {
         jsonrpc: '2.0',
         id: 'init-test',
@@ -19,29 +21,26 @@ test.describe('Backend E2E — MCP: Tools List & Initialize', () => {
       },
     });
     expect(res.status()).toBe(200);
-    // The MCP endpoint returns [initializeResponse, notification] as an array
-    const body = await res.json() as Array<Record<string, unknown>>;
-    expect(Array.isArray(body)).toBeTruthy();
-    const initResponse = body[0];
+    const body = await parseMcpResponse<Record<string, any>>(res);
+    const initResponse = body;
     expect(initResponse.result).toBeDefined();
-    expect(initResponse.result?.protocolVersion).toBe('2024-11-05');
+    expect(initResponse.result?.protocolVersion).toBeDefined();
     expect(initResponse.result?.serverInfo?.name).toBe('vibe-ticket-tracker');
     expect(initResponse.result?.capabilities).toHaveProperty('tools');
     expect(initResponse.result?.capabilities).toHaveProperty('resources');
-    // Second element is the initialized notification
-    expect(body[1].method).toBe('notifications/initialized');
   });
 
   test('MCP initialize without jsonrpc returns error', async ({ request }) => {
     const res = await request.post('http://localhost:61001/mcp', {
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       data: { method: 'initialize', params: {} },
     });
     // MCP handler returns HTTP 400 for invalid requests
     expect(res.status()).toBe(400);
-    const body = await res.json() as Record<string, unknown>;
+    const body = await parseMcpResponse<Record<string, any>>(res);
     expect(body.error).toBeDefined();
     expect(body.error?.code).toBe(-32600);
-    expect(body.error?.message).toBe('Invalid Request');
+    expect(body.error?.message).toContain('valid JSON-RPC message');
   });
 
   test('MCP tools/list returns 5 tools', async ({ request }) => {
@@ -60,7 +59,7 @@ test.describe('Backend E2E — MCP: Tools List & Initialize', () => {
     expect(createTool).toBeDefined();
     const schema = createTool!.inputSchema as Record<string, unknown>;
     expect(schema.required).toContain('title');
-    expect(schema.required).toContain('type');
+    expect(schema.required).not.toContain('type');
     expect(schema.properties).toHaveProperty('title');
     expect(schema.properties).toHaveProperty('type');
     expect(schema.properties).toHaveProperty('description');
@@ -130,12 +129,13 @@ test.describe('Backend E2E — MCP: Tools List & Initialize', () => {
   test('MCP call unknown tool returns error', async ({ request }) => {
     const res = await mcpCallTool(request, 'unknown_tool', {});
     expect(res.error).toBeDefined();
-    expect(res.error?.code).toBe(-32603);
-    expect(res.error?.message).toContain('Unknown tool');
+    expect(res.error?.code).toBe(-32602);
+    expect(res.error?.message).toContain('not found');
   });
 
   test('MCP unknown method returns error', async ({ request }) => {
     const res = await request.post('http://localhost:61001/mcp', {
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       data: {
         jsonrpc: '2.0',
         id: 'unknown-method',
@@ -143,7 +143,7 @@ test.describe('Backend E2E — MCP: Tools List & Initialize', () => {
       },
     });
     expect(res.status()).toBe(200);
-    const body = await res.json() as Record<string, unknown>;
+    const body = await parseMcpResponse<Record<string, any>>(res);
     expect(body.error).toBeDefined();
     expect(body.error?.code).toBe(-32601);
     expect(body.error?.message).toContain('Method not found');
@@ -183,7 +183,7 @@ test.describe('Backend E2E — MCP: Create Ticket Tool', () => {test('vibe_track
       title: '',
     });
     expect(res.error).toBeDefined();
-    expect(res.error?.message).toContain('title is required');
+    expect(res.error?.message).toContain('title');
   });
 
   test('vibe_tracker_create_ticket with invalid type returns error', async ({ request }) => {
@@ -231,7 +231,7 @@ test.describe('Backend E2E — MCP: Update Ticket Tool', () => {test('vibe_track
   test('vibe_tracker_update_ticket without ticket_id returns error', async ({ request }) => {
     const res = await mcpCallTool(request, 'vibe_tracker_update_ticket', {});
     expect(res.error).toBeDefined();
-    expect(res.error?.message).toContain('ticket_id is required');
+    expect(res.error?.message).toContain('ticket_id');
   });
 
   test('vibe_tracker_update_ticket with no fields returns error', async ({ request }) => {
@@ -305,7 +305,7 @@ test.describe('Backend E2E — MCP: List & Get Ticket Tools', () => {test('vibe_
   test('vibe_tracker_get_ticket without ticket_id returns error', async ({ request }) => {
     const res = await mcpCallTool(request, 'vibe_tracker_get_ticket', {});
     expect(res.error).toBeDefined();
-    expect(res.error?.message).toContain('ticket_id is required');
+    expect(res.error?.message).toContain('ticket_id');
   });
 
   test('vibe_tracker_get_ticket on non-existent ticket returns error', async ({ request }) => {
@@ -330,7 +330,7 @@ test.describe('Backend E2E — MCP: Delete Ticket Tool', () => {test('vibe_track
   test('vibe_tracker_delete_ticket without ticket_id returns error', async ({ request }) => {
     const res = await mcpCallTool(request, 'vibe_tracker_delete_ticket', {});
     expect(res.error).toBeDefined();
-    expect(res.error?.message).toContain('ticket_id is required');
+    expect(res.error?.message).toContain('ticket_id');
   });
 
   test('vibe_tracker_delete_ticket on non-existent ticket returns error', async ({ request }) => {

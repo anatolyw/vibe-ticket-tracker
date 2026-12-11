@@ -1,6 +1,7 @@
 import { test, expect } from 'playwright/test';
 
 import { createTicket, createAndCleanup, deleteTicket } from './shared/test-helpers.js';
+import { mcpCallTool } from './shared/make-request.js';
 
 test.describe('Backend E2E — Race Conditions: Duplicate Ticket Submission', () => {
 
@@ -144,20 +145,8 @@ test.describe('Backend E2E — Race Conditions: Delete-then-Use', () => {test('G
       await request.delete(`http://localhost:61001/api/tickets/${ticket.id}`);
 
       // Try to get it via MCP — should return error
-      const callRes = await request.post('http://localhost:61001/mcp', {
-        data: {
-          jsonrpc: '2.0',
-          id: 'get-deleted',
-          method: 'tools/call',
-          params: {
-            name: 'vibe_tracker_get_ticket',
-            arguments: { ticket_id: ticket.id },
-          },
-        },
-      });
-      const body = await callRes.json() as Record<string, unknown>;
-      // MCP returns error in body.error
-      expect(body.error).toBeDefined();
+      const result = await mcpCallTool(request, 'vibe_tracker_get_ticket', { ticket_id: ticket.id });
+      expect(result.error).toBeDefined();
     } finally {
       await cleanup();
     }

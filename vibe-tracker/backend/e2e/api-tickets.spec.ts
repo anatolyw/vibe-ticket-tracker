@@ -95,6 +95,61 @@ test.describe('Backend E2E — REST API: Ticket Create', () => {
     });
     expect(res.status()).toBe(201);
   });
+
+  test('POST /api/tickets retries with the same idempotency key return the original ticket', async ({ request }) => {
+    const key = `rest-${crypto.randomUUID()}`;
+    const payload = { title: 'REST idempotency test', type: 'issue', description: 'same request' };
+    const first = await request.post('http://localhost:61001/api/tickets', {
+      headers: { 'Idempotency-Key': key },
+      data: payload,
+    });
+    const firstTicket = await first.json();
+    try {
+      const retry = await request.post('http://localhost:61001/api/tickets', {
+        headers: { 'Idempotency-Key': key },
+        data: payload,
+      });
+      expect(retry.status()).toBe(201);
+      expect((await retry.json()).id).toBe(firstTicket.id);
+    } finally {
+      await request.delete(`http://localhost:61001/api/tickets/${firstTicket.id}`);
+    }
+  });
+
+  test('concurrent POSTs with the same idempotency key create one ticket', async ({ request }) => {
+    const key = `rest-race-${crypto.randomUUID()}`;
+    const payload = { title: 'Concurrent idempotency test', type: 'issue' };
+    const responses = await Promise.all([1, 2].map(() => request.post('http://localhost:61001/api/tickets', {
+      headers: { 'Idempotency-Key': key },
+      data: payload,
+    })));
+    const tickets = await Promise.all(responses.map(response => response.json()));
+    try {
+      expect(responses.map(response => response.status())).toEqual([201, 201]);
+      expect(tickets[0].id).toBe(tickets[1].id);
+    } finally {
+      await request.delete(`http://localhost:61001/api/tickets/${tickets[0].id}`);
+    }
+  });
+
+  test('reusing an idempotency key with a different payload returns 400', async ({ request }) => {
+    const key = `rest-mismatch-${crypto.randomUUID()}`;
+    const first = await request.post('http://localhost:61001/api/tickets', {
+      headers: { 'Idempotency-Key': key },
+      data: { title: 'Original request', type: 'issue' },
+    });
+    const ticket = await first.json();
+    try {
+      const mismatch = await request.post('http://localhost:61001/api/tickets', {
+        headers: { 'Idempotency-Key': key },
+        data: { title: 'Different request', type: 'issue' },
+      });
+      expect(mismatch.status()).toBe(400);
+      expect((await mismatch.json()).error).toContain('different ticket payload');
+    } finally {
+      await request.delete(`http://localhost:61001/api/tickets/${ticket.id}`);
+    }
+  });
 });
 
 test.describe('Backend E2E — REST API: Ticket Read', () => {test('GET /api/tickets returns the list with pagination', async ({ request }) => {
